@@ -1,0 +1,36 @@
+name: Sandbox Vertex smoke test
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  vertex:
+    if: github.repository == 'fege/fullsend-wif-s3-smoke' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: team-adlc-on-fullsend
+          workload_identity_provider: projects/365777540927/locations/global/workloadIdentityPools/fullsend-inference/providers/gh-fege-fullsend-wif-s3-smoke
+          audience: https://iam.googleapis.com/projects/365777540927/locations/global/workloadIdentityPools/fullsend-inference/providers/gh-fege-fullsend-wif-s3-smoke
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+
+      - name: Call Claude Sonnet 5.5 on Vertex
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(gcloud auth print-access-token)"
+          curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' \
+            -d '{"anthropic_version":"vertex-2023-10-16","max_tokens":32,"stream":false,"messages":[{"role":"user","content":"Reply with OK."}]}' \
+            'https://aiplatform.googleapis.com/v1/projects/team-adlc-on-fullsend/locations/global/publishers/anthropic/models/claude-sonnet-5-5:rawPredict' |
+            jq -e 'if .error then error(.error.message) else any(.content[]?; .type == "text" and ((.text // "") | length) > 0) end'
